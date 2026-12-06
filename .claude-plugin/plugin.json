@@ -1,0 +1,9 @@
+{
+  "name": "oxcart",
+  "version": "0.1.0",
+  "description": "Oxcart — all-source CTI fusion. One target in, one intelligence product out: commands Pathfinder, Station and Gray Fox and fuses verdict, enriched indicators, infrastructure graph, brief and detections into a single report.",
+  "author": { "name": "Derek Gannon" },
+  "homepage": "https://github.com/FarfallaJ/oxcart",
+  "keywords": ["threat-intelligence", "cti", "osint", "fusion", "soar",
+               "incident-response", "detection-engineering"]
+}

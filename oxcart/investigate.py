@@ -1,0 +1,177 @@
+"""The Oxcart pipeline: one target -> one fused intelligence product.
+
+    Pathfinder (URL/domain analysis + screenshot + discovered IOCs)
+        -> Station triage (enrich all indicators once -> verdicts, brief, detections)
+        -> [gate: only if malicious/suspicious]
+        -> Gray Fox hunt (passive infra cluster, shared-CDN pivots refused)
+        -> fuse -> report
+
+Every external call is an injectable seam (analyze_fn / triage_fn / hunt_fn /
+detect_fn), so the whole pipeline is unit-testable with fakes and needs none of
+the three tools installed.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Callable, Optional
+
+from . import __version__, bridges, config
+
+_HASH_TYPES = {"md5", "sha1", "sha256"}
+
+
+def _dedupe(seq):
+    out, seen = [], set()
+    for x in seq:
+        k = (x or "").strip().lower()
+        if k and k not in seen:
+            seen.add(k)
+            out.append(x)
+    return out
+
+
+def _overall_verdict(pf_verdict: Optional[str], assessments: list[dict],
+                     peak_risk: int) -> str:
+    any_mal = any(a.get("verdict") == "malicious" for a in assessments)
+    any_susp = any(a.get("verdict") == "suspicious" for a in assessments)
+    any_benign = any(a.get("verdict") == "benign" for a in assessments)
+    if pf_verdict == "phishing" or any_mal:
+        return "MALICIOUS"
+    if pf_verdict == "suspicious" or any_susp or peak_risk >= 35:
+        return "SUSPICIOUS"
+    if pf_verdict == "likely-benign" or any_benign:
+        return "LIKELY-BENIGN"
+    return "INCONCLUSIVE"
+
+
+def _summary_line(target: str, overall: str, pf: Optional[dict],
+                  peak_risk: int, cluster: Optional[dict]) -> str:
+    bits = [f"{overall} — {target}"]
+    if pf and pf.get("verdict"):
+        bits.append(f"Pathfinder: {pf['verdict']} ({pf.get('score', 0)}/100)")
+    bits.append(f"peak IOC risk {peak_risk}/100")
+    if cluster:
+        n = len([x for x in cluster.get("nodes", []) if x.get("role") != "seed"])
+        bits.append(f"{n} related infrastructure node(s)")
+    return "; ".join(bits)
+
+
+def investigate(
+    target: str,
+    *,
+    screenshot: bool = False,
+    hunt: str | bool = "auto",          # "auto" | True | False
+    shodan_budget: int | None = None,
+    enrich_budget: int | None = None,
+    max_results: int | None = None,
+    include_brief: bool = True,
+    include_detections: bool = True,
+    sources: Optional[list[str]] = None,
+    # injectable seams (default to the real bridges)
+    detect_fn: Callable[[str], str] | None = None,
+    analyze_fn: Callable[..., dict] | None = None,
+    triage_fn: Callable[..., dict] | None = None,
+    hunt_fn: Callable[..., dict] | None = None,
+) -> dict:
+    """Run the full investigation and return the fused report dict."""
+    detect_fn = detect_fn or bridges.detect_type
+    analyze_fn = analyze_fn or bridges.pathfinder_analyze
+    triage_fn = triage_fn or bridges.station_triage
+    hunt_fn = hunt_fn or bridges.grayfox_hunt
+    shodan_budget = shodan_budget if shodan_budget is not None else config.DEFAULT_SHODAN_BUDGET
+    enrich_budget = enrich_budget if enrich_budget is not None else config.DEFAULT_ENRICH_BUDGET
+    max_results = max_results if max_results is not None else config.DEFAULT_MAX_RESULTS
+
+    target = (target or "").strip()
+    ioc_type = detect_fn(target)
+    steps: list[str] = []
+    errors: list[str] = []
+
+    # --- 1. Pathfinder (URL / domain only) --- #
+    pf: Optional[dict] = None
+    discovered: list[str] = [target]
+    hunt_seed = target
+    if ioc_type in ("url", "domain"):
+        url = target if "://" in target else f"https://{target}"
+        try:
+            pf = analyze_fn(url, screenshot=screenshot)
+            steps.append("pathfinder")
+            for i in pf.get("iocs", []) or []:
+                ind = i.get("indicator") if isinstance(i, dict) else i
+                if ind:
+                    discovered.append(ind)
+            host = (pf.get("url") or {}).get("host")
+            if host:
+                hunt_seed = host
+        except bridges.ToolUnavailable as e:
+            errors.append(f"pathfinder: {e}")
+
+    # --- 2. Station triage (enrich everything once -> verdicts, brief, detections) --- #
+    indicators = _dedupe(discovered)
+    triage: dict = {}
+    try:
+        triage = triage_fn(indicators, sources=sources,
+                           title=f"Oxcart investigation: {target}")
+        steps.append("station")
+    except bridges.ToolUnavailable as e:
+        errors.append(f"station: {e}")
+
+    assessments = triage.get("assessments", []) or []
+    peak_risk = (triage.get("summary", {}) or {}).get("peak_risk", 0)
+    overall = _overall_verdict(pf.get("verdict") if pf else None, assessments, peak_risk)
+
+    # --- 3. Gate + Gray Fox hunt --- #
+    gate_passed = overall in ("MALICIOUS", "SUSPICIOUS")
+    huntable = ioc_type in ("url", "domain", "ipv4")
+    if hunt is True:
+        do_hunt = huntable
+    elif hunt is False:
+        do_hunt = False
+    else:  # "auto"
+        do_hunt = huntable and gate_passed
+
+    hunt_out: Optional[dict] = None
+    if do_hunt:
+        try:
+            hunt_out = hunt_fn(hunt_seed, shodan_budget=shodan_budget,
+                               enrich_budget=enrich_budget, max_results=max_results)
+            steps.append("grayfox")
+        except bridges.ToolUnavailable as e:
+            errors.append(f"grayfox: {e}")
+
+    # --- 4. Fuse the report --- #
+    report = {
+        "oxcart_version": __version__,
+        "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "target": target,
+        "target_type": ioc_type,
+        "verdict": overall,
+        "summary": _summary_line(target, overall,
+                                 pf, peak_risk,
+                                 hunt_out["cluster"] if hunt_out else None),
+        "screenshot": (pf or {}).get("screenshot"),
+        "pathfinder": {
+            "verdict": (pf or {}).get("verdict"),
+            "score": (pf or {}).get("score"),
+            "signals": (pf or {}).get("signals"),
+            "summary": (pf or {}).get("summary"),
+            "bot_protection": (pf or {}).get("bot_protection"),
+            "final_url": ((pf or {}).get("url") or {}).get("final_url"),
+        } if pf else None,
+        "indicators": assessments,
+        "peak_risk": peak_risk,
+        "infrastructure": hunt_out,
+        "hunt_performed": bool(hunt_out),
+        "hunt_skipped_reason": (None if do_hunt else
+                                ("clean/inconclusive — not escalated" if huntable
+                                 else f"{ioc_type} has no infrastructure to hunt")),
+        "shodan_used": (hunt_out or {}).get("shodan_used", 0),
+        "shodan_budget": shodan_budget,
+        "steps_run": steps,
+        "errors": errors,
+    }
+    if include_brief:
+        report["brief"] = triage.get("brief")
+    if include_detections:
+        report["detections"] = triage.get("detections")
+    return report

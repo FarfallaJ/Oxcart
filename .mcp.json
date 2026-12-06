@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "oxcart": {
+      "command": "python",
+      "args": ["-m", "oxcart.mcp_server"],
+      "env": {
+        "PATHFINDER_ENV": "<absolute path to>/pathfinder/.env",
+        "IOC_ENRICH_ENV": "<absolute path to>/cti-ioc-enrichment/.env",
+        "GRAYFOX_ENV": "<absolute path to>/grayfox/.env"
+      }
+    }
+  }
+}

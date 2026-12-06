@@ -1,0 +1,90 @@
+"""Render an Oxcart report dict to a human / portfolio-facing Markdown brief."""
+from __future__ import annotations
+
+_VERDICT_BADGE = {
+    "MALICIOUS": "🔴 MALICIOUS",
+    "SUSPICIOUS": "🟠 SUSPICIOUS",
+    "LIKELY-BENIGN": "🟢 LIKELY-BENIGN",
+    "INCONCLUSIVE": "⚪ INCONCLUSIVE",
+}
+
+
+def _indicator_rows(assessments: list[dict]) -> str:
+    if not assessments:
+        return "_No indicators enriched._\n"
+    lines = ["| Indicator | Type | Verdict | Risk | Tags |",
+             "|---|---|---|---|---|"]
+    for a in assessments:
+        tags = ", ".join((a.get("tags") or [])[:4])
+        lines.append(f"| `{a.get('ioc','')}` | {a.get('ioc_type','')} | "
+                     f"{a.get('verdict','')} | {a.get('risk_score','')} | {tags} |")
+    return "\n".join(lines) + "\n"
+
+
+def render_markdown(report: dict) -> str:
+    v = report.get("verdict", "INCONCLUSIVE")
+    out: list[str] = []
+    out.append(f"# Oxcart Investigation — `{report.get('target','')}`\n")
+    out.append(f"**Verdict:** {_VERDICT_BADGE.get(v, v)}  ")
+    out.append(f"**Target type:** {report.get('target_type','')}  ")
+    out.append(f"**Generated:** {report.get('generated','')}\n")
+    out.append(f"> {report.get('summary','')}\n")
+
+    pf = report.get("pathfinder")
+    if pf:
+        out.append("## Page analysis (Pathfinder)\n")
+        out.append(f"- Verdict: **{pf.get('verdict')}** ({pf.get('score')}/100)")
+        if pf.get("final_url"):
+            out.append(f"- Landing URL: `{pf.get('final_url')}`")
+        bp = pf.get("bot_protection")
+        if bp and bp.get("detected"):
+            out.append(f"- Bot protection: {bp.get('vendor_name')} "
+                       f"(content analyzed: {bp.get('content_analyzed')})")
+        if pf.get("summary"):
+            out.append(f"- {pf['summary']}")
+        out.append("")
+
+    if report.get("screenshot"):
+        out.append(f"**Screenshot:** {report['screenshot']}\n")
+
+    out.append("## Indicators\n")
+    out.append(f"Peak risk: **{report.get('peak_risk',0)}/100**\n")
+    out.append(_indicator_rows(report.get("indicators", [])))
+
+    infra = report.get("infrastructure")
+    out.append("\n## Infrastructure\n")
+    if infra:
+        cluster = infra.get("cluster", {})
+        nodes = cluster.get("nodes", [])
+        edges = cluster.get("edges", [])
+        refused = sum(1 for e in edges if e.get("refused"))
+        out.append(f"{len(nodes)} node(s), {len(edges)} edge(s); "
+                   f"{refused} edge(s) refused as shared infrastructure.\n")
+        if infra.get("budget_exhausted"):
+            out.append("> ⚠️ Shodan budget exhausted before the hunt completed.\n")
+        fmt = infra.get("format", "mermaid")
+        fence = "mermaid" if fmt == "mermaid" else ""
+        out.append(f"```{fence}\n{infra.get('graph','')}\n```\n")
+    else:
+        out.append(f"_Not hunted: {report.get('hunt_skipped_reason') or 'n/a'}._\n")
+
+    brief = report.get("brief")
+    if brief and brief.get("markdown"):
+        out.append("\n## Threat brief\n")
+        out.append(brief["markdown"].strip() + "\n")
+
+    det = report.get("detections")
+    if det and any(det.get(k) for k in ("sigma", "yara", "suricata")):
+        out.append("\n## Draft detections\n")
+        for kind in ("sigma", "yara", "suricata"):
+            body = det.get(kind)
+            if body:
+                lang = "yaml" if kind == "sigma" else kind
+                out.append(f"### {kind.title()}\n```{lang}\n{body.strip()}\n```\n")
+
+    out.append(f"\n---\n_Shodan used {report.get('shodan_used',0)}/"
+               f"{report.get('shodan_budget',0)} · steps: "
+               f"{', '.join(report.get('steps_run', [])) or 'none'}_")
+    if report.get("errors"):
+        out.append("\n_Degraded steps: " + "; ".join(report["errors"]) + "_")
+    return "\n".join(out)

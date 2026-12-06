@@ -1,0 +1,86 @@
+"""Thin, lazily-imported adapters to the three tools. Each raises ToolUnavailable
+if its package isn't installed, so Oxcart can degrade one step at a time. All are
+injectable, so tests run with fakes and need none of the tools present."""
+from __future__ import annotations
+
+from typing import Any
+
+
+class ToolUnavailable(RuntimeError):
+    """A composed tool (pathfinder / ioc_enrich / grayfox) isn't importable."""
+
+
+# -- type detection (Station's canonical detector) -------------------------- #
+def detect_type(target: str) -> str:
+    try:
+        from ioc_enrich.ioctypes import detect_ioc_type
+    except Exception as e:  # noqa: BLE001
+        raise ToolUnavailable("ioc_enrich (Station) is required") from e
+    return detect_ioc_type(target)
+
+
+# -- Pathfinder ------------------------------------------------------------- #
+def pathfinder_analyze(url: str, screenshot: bool = False) -> dict:
+    try:
+        from pathfinder.analyze import analyze_url
+    except Exception as e:  # noqa: BLE001
+        raise ToolUnavailable("pathfinder is not installed") from e
+    # Oxcart runs Station enrichment itself (via triage), so do_enrich=False here.
+    return analyze_url(url, do_browser=screenshot, do_enrich=False)
+
+
+# -- Station ---------------------------------------------------------------- #
+def station_triage(iocs: list[str], **kw) -> dict:
+    try:
+        from ioc_enrich.triage import triage
+    except Exception as e:  # noqa: BLE001
+        raise ToolUnavailable("ioc_enrich (Station) is not installed") from e
+    return triage(iocs, **kw)
+
+
+# -- Gray Fox --------------------------------------------------------------- #
+def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
+                 max_results: int, fmt: str = "mermaid") -> dict:
+    """Run a hunt with a shared Shodan budget and the Station enrichment bridge.
+    Returns {"cluster", "graph", "format", "shodan_used", "budget_exhausted"}."""
+    try:
+        from grayfox.hunt import hunt
+        from grayfox import graph, greynoise, config as gfc
+        from grayfox.enrich import station_bridge
+        from grayfox.pivots import ns
+        from grayfox.shodan_client import ShodanClient, CreditCapExceeded
+    except Exception as e:  # noqa: BLE001
+        raise ToolUnavailable("grayfox is not installed") from e
+
+    key = gfc.shodan_key()
+    sh = ShodanClient(key, query_cap=shodan_budget) if key else None
+    gn = gfc.greynoise_key()
+
+    hooks = []
+    if gn:
+        hooks.append(lambda c: greynoise.annotate_cluster(c, key=gn))
+    hooks.append(station_bridge(budget=enrich_budget))
+
+    def enrich_hook(c):
+        for h in hooks:
+            c = h(c)
+        return c
+
+    exhausted = False
+    try:
+        cluster = hunt(seed, shodan=sh, vt_key=gfc.vt_key(),
+                       validin_key=gfc.validin_key(), ht_key=gfc.hackertarget_key(),
+                       ns_reverse=ns.mnemonic_reverse(), max_results=max_results,
+                       enrich=enrich_hook)
+    except CreditCapExceeded:
+        exhausted = True
+        cluster = {"seed": seed, "nodes": [{"indicator": seed, "kind": "seed",
+                   "role": "seed"}], "edges": [], "capped": True,
+                   "note": "Shodan budget exhausted before the hunt completed."}
+    return {
+        "cluster": cluster,
+        "graph": graph.render(cluster, fmt),
+        "format": fmt,
+        "shodan_used": (sh.queries_used if sh else 0),
+        "budget_exhausted": exhausted,
+    }

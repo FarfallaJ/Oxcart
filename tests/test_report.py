@@ -1,0 +1,46 @@
+from oxcart.report import render_markdown
+
+
+def _report():
+    return {
+        "target": "evil.tld", "target_type": "domain", "verdict": "MALICIOUS",
+        "generated": "2026-12-06 10:00 UTC", "summary": "MALICIOUS — evil.tld",
+        "screenshot": "/s/evil.png",
+        "pathfinder": {"verdict": "phishing", "score": 80, "final_url": "https://evil.tld",
+                       "bot_protection": None, "summary": "PHISHING (80/100)"},
+        "indicators": [{"ioc": "evil.tld", "ioc_type": "domain",
+                        "verdict": "malicious", "risk_score": 90, "tags": ["actor:x"]}],
+        "peak_risk": 90,
+        "infrastructure": {"cluster": {"nodes": [{"indicator": "evil.tld", "role": "seed"},
+                           {"indicator": "5.6.7.8"}], "edges": [
+                           {"src": "evil.tld", "dst": "5.6.7.8", "pivot": "favicon"},
+                           {"src": "evil.tld", "dst": "1.1.1.1", "refused": True}]},
+                           "graph": "graph LR\n a-->b", "format": "mermaid",
+                           "shodan_used": 3, "budget_exhausted": False},
+        "hunt_performed": True, "hunt_skipped_reason": None,
+        "brief": {"markdown": "## Brief\nThreat actor X"},
+        "detections": {"sigma": "title: evil", "yara": "rule e {}", "suricata": "alert tcp"},
+        "shodan_used": 3, "shodan_budget": 25, "steps_run": ["pathfinder", "station", "grayfox"],
+        "errors": [],
+    }
+
+
+def test_render_has_all_sections():
+    md = render_markdown(_report())
+    assert "# Oxcart Investigation" in md
+    assert "MALICIOUS" in md
+    assert "## Indicators" in md and "| `evil.tld` |" in md
+    assert "```mermaid" in md and "graph LR" in md
+    assert "1 edge(s) refused" in md
+    assert "## Threat brief" in md and "Threat actor X" in md
+    assert "### Sigma" in md and "### Yara" in md and "### Suricata" in md
+    assert "Shodan used 3/25" in md
+
+
+def test_render_no_hunt():
+    r = _report()
+    r["infrastructure"] = None
+    r["hunt_performed"] = False
+    r["hunt_skipped_reason"] = "clean/inconclusive — not escalated"
+    md = render_markdown(r)
+    assert "Not hunted" in md
