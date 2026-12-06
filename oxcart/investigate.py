@@ -30,6 +30,17 @@ def _dedupe(seq):
     return out
 
 
+def _trim_assessment(a: dict) -> dict:
+    """Drop the heavy per-source raw blobs; keep the analyst-facing fields."""
+    out = {k: v for k, v in a.items() if k != "sources"}
+    out["sources"] = [{k: v for k, v in (src or {}).items() if k != "raw"}
+                      for src in (a.get("sources") or [])]
+    return out
+
+
+MAX_INDICATORS = 60
+
+
 def _overall_verdict(pf_verdict: Optional[str], assessments: list[dict],
                      peak_risk: int) -> str:
     any_mal = any(a.get("verdict") == "malicious" for a in assessments)
@@ -119,6 +130,11 @@ def investigate(
     assessments = triage.get("assessments", []) or []
     peak_risk = (triage.get("summary", {}) or {}).get("peak_risk", 0)
     overall = _overall_verdict(pf.get("verdict") if pf else None, assessments, peak_risk)
+    # Rank by risk so the most important survive the cap; strip raw source dumps.
+    ranked = sorted((_trim_assessment(a) for a in assessments),
+                    key=lambda a: a.get("risk_score") or 0, reverse=True)
+    indicators = ranked[:MAX_INDICATORS]
+    indicators_truncated = max(0, len(ranked) - MAX_INDICATORS)
 
     # --- 3. Gate + Gray Fox hunt --- #
     gate_passed = overall in ("MALICIOUS", "SUSPICIOUS")
@@ -158,7 +174,8 @@ def investigate(
             "bot_protection": (pf or {}).get("bot_protection"),
             "final_url": ((pf or {}).get("url") or {}).get("final_url"),
         } if pf else None,
-        "indicators": assessments,
+        "indicators": indicators,
+        "indicators_truncated": indicators_truncated,
         "peak_risk": peak_risk,
         "infrastructure": hunt_out,
         "hunt_performed": bool(hunt_out),
@@ -171,7 +188,8 @@ def investigate(
         "errors": errors,
     }
     if include_brief:
-        report["brief"] = triage.get("brief")
+        b = triage.get("brief") or {}
+        report["brief"] = {"title": b.get("title"), "markdown": b.get("markdown")}
     if include_detections:
         report["detections"] = triage.get("detections")
     return report
