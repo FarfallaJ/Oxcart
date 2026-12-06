@@ -192,4 +192,5 @@ def investigate(
         report["brief"] = {"title": b.get("title"), "markdown": b.get("markdown")}
     if include_detections:
         report["detections"] = triage.get("detections")
+    report["attack"] = triage.get("attack")
     return report

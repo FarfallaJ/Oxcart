@@ -68,6 +68,17 @@ def render_markdown(report: dict) -> str:
     else:
         out.append(f"_Not hunted: {report.get('hunt_skipped_reason') or 'n/a'}._\n")
 
+    attack = report.get("attack") or {}
+    techs = attack.get("techniques") or []
+    if techs:
+        out.append("\n## MITRE ATT&CK\n")
+        out.append("| Tactic | Technique | Name |")
+        out.append("|---|---|---|")
+        for t in techs:
+            out.append(f"| {t.get('tactic','')} | `{t.get('technique_id','')}` | {t.get('name','')} |")
+        out.append("\n_An ATT&CK Navigator layer (JSON) is available in the structured "
+                   "`attack.navigator_layer` field._\n")
+
     brief = report.get("brief")
     if brief and brief.get("markdown"):
         out.append("\n## Threat brief\n")

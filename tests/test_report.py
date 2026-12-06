@@ -44,3 +44,17 @@ def test_render_no_hunt():
     r["hunt_skipped_reason"] = "clean/inconclusive — not escalated"
     md = render_markdown(r)
     assert "Not hunted" in md
+
+
+def test_render_includes_attack_table():
+    from oxcart.report import render_markdown
+    r = {"target": "x", "target_type": "ipv4", "verdict": "MALICIOUS",
+         "generated": "now", "summary": "s", "indicators": [], "peak_risk": 0,
+         "infrastructure": None, "hunt_performed": False, "hunt_skipped_reason": "x",
+         "shodan_used": 0, "shodan_budget": 25, "steps_run": [], "errors": [],
+         "pathfinder": None, "screenshot": None,
+         "attack": {"techniques": [{"tactic": "Command and Control",
+                    "technique_id": "T1071", "name": "Application Layer Protocol"}],
+                    "navigator_layer": {"domain": "enterprise-attack"}}}
+    md = render_markdown(r)
+    assert "## MITRE ATT&CK" in md and "T1071" in md and "Navigator layer" in md
