@@ -14,6 +14,6 @@ def _int(name: str, default: int) -> int:
 # Shodan query budget for one investigation (counts host+search, conservative).
 DEFAULT_SHODAN_BUDGET = _int("OXCART_SHODAN_BUDGET", 25)
 # Max node enrichments Gray Fox's Station bridge performs during the hunt.
-DEFAULT_ENRICH_BUDGET = _int("OXCART_ENRICH_BUDGET", 12)
+DEFAULT_ENRICH_BUDGET = _int("OXCART_ENRICH_BUDGET", 6)
 # Max results per Gray Fox pivot.
 DEFAULT_MAX_RESULTS = _int("OXCART_MAX_RESULTS", 100)

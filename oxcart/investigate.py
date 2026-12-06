@@ -114,8 +114,8 @@ def investigate(
             host = (pf.get("url") or {}).get("host")
             if host:
                 hunt_seed = host
-        except bridges.ToolUnavailable as e:
-            errors.append(f"pathfinder: {e}")
+        except Exception as e:  # noqa: BLE001 — a failed stage degrades, never crashes
+            errors.append(f"pathfinder: {type(e).__name__}: {e}")
 
     # --- 2. Station triage (enrich everything once -> verdicts, brief, detections) --- #
     indicators = _dedupe(discovered)
@@ -124,8 +124,8 @@ def investigate(
         triage = triage_fn(indicators, sources=sources,
                            title=f"Oxcart investigation: {target}")
         steps.append("station")
-    except bridges.ToolUnavailable as e:
-        errors.append(f"station: {e}")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"station: {type(e).__name__}: {e}")
 
     assessments = triage.get("assessments", []) or []
     peak_risk = (triage.get("summary", {}) or {}).get("peak_risk", 0)
@@ -152,8 +152,8 @@ def investigate(
             hunt_out = hunt_fn(hunt_seed, shodan_budget=shodan_budget,
                                enrich_budget=enrich_budget, max_results=max_results)
             steps.append("grayfox")
-        except bridges.ToolUnavailable as e:
-            errors.append(f"grayfox: {e}")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"grayfox: {type(e).__name__}: {e}")
 
     # --- 4. Fuse the report --- #
     report = {
