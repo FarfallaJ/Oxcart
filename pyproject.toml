@@ -9,7 +9,7 @@ description = "All-source CTI fusion: one target in, one intelligence product ou
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "Derek Gannon" }]
+authors = [{ name = "DG" }]
 # No hard deps: Oxcart composes pathfinder / cti-ioc-enrichment (Station) / grayfox,
 # which are imported lazily and installed alongside it in the same environment.
 dependencies = []
