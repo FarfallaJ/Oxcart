@@ -122,7 +122,8 @@ def investigate(
     triage: dict = {}
     try:
         triage = triage_fn(indicators, sources=sources,
-                           title=f"Oxcart investigation: {target}")
+                           title=f"Oxcart investigation: {target}",
+                           prioritize_cves=True)
         steps.append("station")
     except Exception as e:  # noqa: BLE001
         errors.append(f"station: {type(e).__name__}: {e}")
@@ -193,4 +194,5 @@ def investigate(
     if include_detections:
         report["detections"] = triage.get("detections")
     report["attack"] = triage.get("attack")
+    report["vuln_priorities"] = triage.get("vuln_priorities")
     return report

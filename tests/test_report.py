@@ -58,3 +58,16 @@ def test_render_includes_attack_table():
                     "navigator_layer": {"domain": "enterprise-attack"}}}
     md = render_markdown(r)
     assert "## MITRE ATT&CK" in md and "T1071" in md and "Navigator layer" in md
+
+
+def test_render_includes_vuln_priorities():
+    from oxcart.report import render_markdown
+    r = {"target": "x", "target_type": "ipv4", "verdict": "MALICIOUS",
+         "generated": "now", "summary": "s", "indicators": [], "peak_risk": 0,
+         "infrastructure": None, "hunt_performed": False, "hunt_skipped_reason": "x",
+         "shodan_used": 0, "shodan_budget": 25, "steps_run": [], "errors": [],
+         "pathfinder": None, "screenshot": None, "attack": None,
+         "vuln_priorities": {"summary": {"P1": 1},
+            "markdown": "## Vulnerability Prioritisation (SSVC-style)\n\n| CVE | Tier |\n|---|---|\n| `CVE-2021-44228` | **P1** |\n"}}
+    md = render_markdown(r)
+    assert "Vulnerability Prioritisation" in md and "CVE-2021-44228" in md

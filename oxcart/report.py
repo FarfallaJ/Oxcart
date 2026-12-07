@@ -79,6 +79,14 @@ def render_markdown(report: dict) -> str:
         out.append("\n_An ATT&CK Navigator layer (JSON) is available in the structured "
                    "`attack.navigator_layer` field._\n")
 
+    vp = report.get("vuln_priorities") or {}
+    vp_md = vp.get("markdown")
+    if vp_md:
+        summ = vp.get("summary") or {}
+        out.append("")
+        out.append(vp_md.rstrip())
+        out.append("")
+
     brief = report.get("brief")
     if brief and brief.get("markdown"):
         out.append("\n## Threat brief\n")

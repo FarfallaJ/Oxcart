@@ -149,3 +149,21 @@ def test_verdict_fusion_suspicious():
                         "score": 0, "url": {"host": "x.tld"}, "iocs": [], "signals": []},
                     triage_fn=susp_triage)
     assert r["verdict"] == "SUSPICIOUS"
+
+
+def test_vuln_priorities_surfaced_from_triage():
+    from oxcart.investigate import investigate
+
+    def triage_fn(iocs, **kw):
+        assert kw.get("prioritize_cves") is True   # Oxcart requests it
+        return {"assessments": [], "summary": {"peak_risk": 0},
+                "brief": {"title": "t", "markdown": "m"},
+                "vuln_priorities": {"results": [{"cve": "CVE-2021-44228",
+                                    "priority": "P1"}], "summary": {"P1": 1},
+                                    "markdown": "## Vulnerability Prioritisation (SSVC-style)\n"}}
+
+    r = investigate("1.2.3.4", analyze_fn=lambda *a, **k: None,
+                    triage_fn=triage_fn, hunt_fn=lambda seed, **k: {},
+                    hunt="never")
+    assert r["vuln_priorities"]["summary"]["P1"] == 1
+    assert r["vuln_priorities"]["results"][0]["cve"] == "CVE-2021-44228"
