@@ -210,7 +210,7 @@ The packaging files in the repo root:
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest        # 15 tests; every tool call is faked — no keys or network needed
+python -m pytest        # 17 tests; every tool call is faked — no keys or network needed
 ```
 
 The pipeline tests need Station importable for type detection, so CI installs
