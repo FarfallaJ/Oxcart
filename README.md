@@ -1,10 +1,39 @@
-# Oxcart
+# Oxcart: all-source CTI fusion
 
-**All-source CTI fusion — one target in, one intelligence product out.**
+**One target in, one intelligence product out.** Give Oxcart a URL, domain, IP
+or file hash and it runs the whole first-pass investigation — page analysis,
+multi-source enrichment, and (only when the target is bad) a passive
+infrastructure hunt — then fuses the results into a single report with a
+verdict, enriched indicators, an infrastructure graph, ATT&CK mapping, a threat
+brief and draft detections. It is built for SOC and CTI analysts who want the
+first twenty minutes of triage done in one call, and it is the **front door to
+the CTI toolkit** — start here.
 
-Oxcart is the orchestration layer over three focused tools. Give it a URL,
-domain, IP, or file hash and it runs the whole investigation and returns a
-single fused report.
+[![tests](https://github.com/FarfallaJ/Oxcart/actions/workflows/tests.yml/badge.svg)](https://github.com/FarfallaJ/Oxcart/actions/workflows/tests.yml)
+![python](https://img.shields.io/badge/python-3.10%2B-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+
+**Part of the CTI toolkit:**
+[Station](https://github.com/FarfallaJ/cti-ioc-enrichment) ·
+[Pathfinder](https://github.com/FarfallaJ/pathfinder) ·
+[Gray Fox](https://github.com/FarfallaJ/Gray-Fox) ·
+**Oxcart**
+
+---
+
+## The toolkit
+
+Four independent, bring-your-own-keys tools. Each is useful on its own; Oxcart
+composes the other three.
+
+| Tool | Question it answers | Repo |
+|---|---|---|
+| **Pathfinder** | "Is this URL / email a phishing or malicious page, and what does it link to?" | [FarfallaJ/pathfinder](https://github.com/FarfallaJ/pathfinder) |
+| **Station** | "Is this IOC bad, why, and what do I detect it with?" — 10-source enrichment, weighted verdict, brief, Sigma / YARA / Suricata, STIX / MISP | [FarfallaJ/cti-ioc-enrichment](https://github.com/FarfallaJ/cti-ioc-enrichment) |
+| **Gray Fox** | "What else does this adversary run?" — passive-first infrastructure pivoting | [FarfallaJ/Gray-Fox](https://github.com/FarfallaJ/Gray-Fox) |
+| **Oxcart** | "Give me the whole picture for this target in one product." | you are here |
+
+## How it works
 
 ```
              ┌─────────────┐   discovered IOCs   ┌─────────┐
@@ -27,16 +56,96 @@ Oxcart **depends on** the three tools; they never depend on it. That dependency
 direction keeps each tool independently useful and makes Oxcart a thin,
 replaceable fusion layer.
 
+---
+
+## Quick start
+
+Oxcart composes the other three tools, so install them into the **same Python**:
+
+```bash
+pip install "git+https://github.com/FarfallaJ/cti-ioc-enrichment.git" \
+            "git+https://github.com/FarfallaJ/pathfinder.git" \
+            "git+https://github.com/FarfallaJ/Gray-Fox.git"
+
+git clone https://github.com/FarfallaJ/Oxcart.git
+cd Oxcart
+pip install -e .
+
+oxcart "hxxps://suspicious-login[.]example/signin"
+```
+
+Oxcart itself needs **no** API keys. Each tool reads your own keys in place from
+its `.env` — point `IOC_ENRICH_ENV`, `PATHFINDER_ENV` and `GRAYFOX_ENV` at those
+files. Every key is optional; keyless sources still run. See
+[SECURITY.md](SECURITY.md).
+
+---
+
+## Example
+
+Excerpt from [`examples/sample_report.md`](examples/sample_report.md):
+
+> **Verdict:** 🔴 MALICIOUS
+>
+> MALICIOUS — https://login-portal.example/signin; Pathfinder: phishing (82/100);
+> peak IOC risk 74/100; 3 related infrastructure node(s)
+
+| Indicator | Type | Verdict | Risk | Tags |
+|---|---|---|---|---|
+| `https://login-portal.example/signin` | url | malicious | 74 | phishing, credential-harvest |
+| `192.0.2.10` | ipv4 | malicious | 71 | T1566.002 |
+| `login-portal.example` | domain | suspicious | 48 | newly-registered |
+
+```mermaid
+graph LR
+  n0["login-portal.example (seed)"]
+  class n0 seed;
+  n1["portal-sync.example"]
+  n2["192.0.2.10<br/>(malicious)"]
+  class n2 malicious;
+  n3["203.0.113.50<br/>(benign)"]
+  n0 -->|cert| n1
+  n0 -->|pdns| n2
+  n0 -->|pdns| n3
+  classDef seed fill:#cfe2f3,stroke:#3b78c3;
+  classDef malicious fill:#f4c7c3,stroke:#c0392b;
+```
+
+*Illustrative sample, generated offline from test fixtures with
+documentation-reserved values (`.example`, RFC 5737 IPs) — not real
+infrastructure.* The full report adds the page analysis, ATT&CK table, threat
+brief and draft Sigma / Suricata rules. Regenerate it with
+`python examples/generate_sample.py`.
+
+---
+
 ## What one call produces
 
-- **Overall verdict** + one-line analyst summary
-- **Page analysis** (Pathfinder): verdict, score, bot-protection, screenshot
-- **Indicators**: every discovered IOC enriched once by Station — weighted
-  verdict, 0–100 risk, ATT&CK / malware pivots, tags
-- **Infrastructure** (Gray Fox, only when the target is malicious/suspicious):
-  a passive-sourced cluster as a Mermaid graph, with shared-CDN pivots refused
-- **Threat brief** and **draft detections** (Sigma / YARA / Suricata) from Station
-- **Budget line**: Shodan queries used vs. the per-investigation budget
+| Section | Source | When |
+|---|---|---|
+| Overall verdict + one-line summary | fused | always |
+| Page analysis: verdict, score, bot protection, screenshot | Pathfinder | URL / domain targets |
+| Indicators: weighted verdict, 0–100 risk, tags, pivots | Station | always (every discovered IOC, enriched once) |
+| Infrastructure cluster as a Mermaid graph, shared-CDN pivots refused | Gray Fox | only if malicious / suspicious (or `--hunt always`) |
+| MITRE ATT&CK table + Navigator layer | Station | when techniques are found |
+| Vulnerability priorities (KEV → SSVC → EPSS → CVSS) | Station | when exposed CVEs are found |
+| Threat brief | Station | unless `--no-brief` |
+| Draft Sigma / YARA / Suricata detections | Station | unless `--no-detections` |
+| Budget line: Shodan queries used vs. budget | Gray Fox | always |
+
+## Features
+
+- **One input, any target** — URL, domain, IPv4 or file hash; defanged input
+  is accepted.
+- **Gated escalation** — the infrastructure hunt only runs when the target
+  comes back malicious or suspicious.
+- **Graceful degradation** — a failing stage (a tool missing, a source down) is
+  recorded in the report's `errors` and the investigation carries on.
+- **Bounded output** — indicators ranked by risk and capped; raw per-source
+  dumps stripped so the product stays readable.
+- **Two formats** — Markdown for people, JSON for pipelines.
+- **MCP server** — the whole chain as one `investigate` tool inside Claude or
+  any MCP client.
 
 ## Credit discipline
 
@@ -44,23 +153,89 @@ A clean or inconclusive target stops after enrichment and spends **zero** Shodan
 credits. When it does hunt, Oxcart shares one Shodan budget (counting searches,
 capping favicon/JARM pagination) so an investigation can't quietly burn credits.
 
-## Install
+| Setting | Default | Meaning |
+|---|---|---|
+| `OXCART_SHODAN_BUDGET` | 25 | Shodan queries per investigation |
+| `OXCART_ENRICH_BUDGET` | 6 | max node enrichments during the Gray Fox hunt |
+| `OXCART_MAX_RESULTS` | 100 | max results per Gray Fox pivot |
 
-Oxcart composes the other three tools, so install it in the **same Python** they
-live in:
+## Architecture
 
-```bash
-pip install -e ".[mcp]"      # alongside pathfinder, cti-ioc-enrichment, grayfox
+```
+oxcart/
+├── bridges.py      # lazy adapters to Pathfinder / Station / Gray Fox; ToolUnavailable if missing
+├── investigate.py  # the pipeline: detect -> Pathfinder -> Station triage -> gate -> Gray Fox -> fuse
+├── report.py       # fused report dict -> Markdown brief
+├── config.py       # budgets (Shodan, enrichment, max results) from the environment
+├── cli.py          # `oxcart` command
+└── mcp_server.py   # `oxcart-mcp`: the `investigate` and `version` tools
 ```
 
-## Use
+Every external call in `investigate()` is an injectable seam (`detect_fn`,
+`analyze_fn`, `triage_fn`, `hunt_fn`), so the pipeline is tested with fakes.
+
+## Usage
 
 ```bash
-oxcart "hxxps://paypal-secure-login[.]tk/signin"      # Markdown report
-oxcart 103.224.212.141 --format json                  # structured product
-oxcart good-domain.com                                 # stops clean, no hunt
-oxcart evil.tld --hunt always --screenshot            # force the hunt + capture
+oxcart "hxxps://suspicious-login[.]example/signin"    # Markdown report
+oxcart 203.0.113.7 --format json                      # structured product
+oxcart known-good.example                             # stops clean, no hunt
+oxcart suspicious.example --hunt always --screenshot  # force the hunt + capture
+oxcart suspicious.example --hunt never                # enrichment only
+oxcart suspicious.example --no-brief --no-detections  # just verdict + indicators
+oxcart suspicious.example --shodan-budget 10          # tighter credit cap
 ```
 
-As an MCP tool (`investigate`), it drives the whole chain from one call inside
-Claude, composing with the Pathfinder, Station and Gray Fox connectors.
+## MCP server / plugin
+
+```bash
+pip install -e ".[mcp]"
+oxcart-mcp             # runs over stdio
+```
+
+`investigate(target, screenshot=False, hunt="auto", include_brief=True,
+include_detections=True, as_markdown=False)` drives the whole chain from one
+call inside Claude, composing with the Pathfinder, Station and Gray Fox
+connectors. `hunt` is `auto` (escalate only if bad), `always` or `never`.
+
+The packaging files in the repo root:
+
+- **`.claude-plugin/plugin.json`** — plugin manifest for installing Oxcart as a
+  Claude Desktop / Cowork plugin.
+- **`.mcp.json`** — a portable server template; replace the `<absolute path to>`
+  placeholders with the locations of each tool's `.env`.
+- **[`PLUGIN.md`](PLUGIN.md)** — plugin install and configuration notes.
+
+## Testing
+
+```bash
+pip install -e ".[dev]"
+python -m pytest        # 15 tests; every tool call is faked — no keys or network needed
+```
+
+The pipeline tests need Station importable for type detection, so CI installs
+the three sibling tools from their repos first. CI runs the suite on Python
+3.10–3.12 on every push.
+
+## Roadmap
+
+- [x] Pathfinder → Station → Gray Fox pipeline with a malicious/suspicious gate
+- [x] Shared Shodan budget across the investigation
+- [x] Graceful degradation when a stage fails
+- [x] ATT&CK table + Navigator layer in the fused report
+- [x] SSVC-style vulnerability prioritisation in the fused report
+- [x] MCP server (`investigate`)
+- [ ] STIX 2.1 bundle of the whole fused product
+- [ ] Batch mode (a file of targets → one report per target + a roll-up)
+
+## Disclaimer
+
+For **authorised, defensive** threat-intelligence and research use only.
+Oxcart's verdicts are a first pass that fuses automated sources — confirm every
+indicator against primary sources and validate before blocking. Infrastructure
+clusters come from Gray Fox's passive pivots and are leads, not attribution;
+Oxcart never requests an active probe of a target. Detection rules are drafts.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
