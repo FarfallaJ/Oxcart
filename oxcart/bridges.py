@@ -68,7 +68,7 @@ def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
 
     exhausted = False
     try:
-        cluster = hunt(seed, shodan=sh, vt_key=gfc.vt_key(),
+        cluster = hunt(seed, shodan=sh, vt_key=gfc.vt_key(), otx_key=gfc.otx_key(),
                        validin_key=gfc.validin_key(), ht_key=gfc.hackertarget_key(),
                        ns_reverse=ns.mnemonic_reverse(), max_results=max_results,
                        enrich=enrich_hook)
