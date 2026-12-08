@@ -21,6 +21,14 @@ def _indicator_rows(assessments: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _rules_text(rules) -> str:
+    """Station returns each rule type as a list of rule strings; accept a single
+    string too. Join list items with a blank line, skipping empty ones."""
+    if isinstance(rules, (list, tuple)):
+        return "\n\n".join(r.strip() for r in rules if isinstance(r, str) and r.strip())
+    return rules if isinstance(rules, str) else ""
+
+
 def render_markdown(report: dict) -> str:
     v = report.get("verdict", "INCONCLUSIVE")
     out: list[str] = []
@@ -93,10 +101,10 @@ def render_markdown(report: dict) -> str:
         out.append(brief["markdown"].strip() + "\n")
 
     det = report.get("detections")
-    if det and any(det.get(k) for k in ("sigma", "yara", "suricata")):
+    if det and any(_rules_text(det.get(k)) for k in ("sigma", "yara", "suricata")):
         out.append("\n## Draft detections\n")
         for kind in ("sigma", "yara", "suricata"):
-            body = det.get(kind)
+            body = _rules_text(det.get(kind))
             if body:
                 lang = "yaml" if kind == "sigma" else kind
                 out.append(f"### {kind.title()}\n```{lang}\n{body.strip()}\n```\n")

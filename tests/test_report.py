@@ -71,3 +71,25 @@ def test_render_includes_vuln_priorities():
             "markdown": "## Vulnerability Prioritisation (SSVC-style)\n\n| CVE | Tier |\n|---|---|\n| `CVE-2021-44228` | **P1** |\n"}}
     md = render_markdown(r)
     assert "Vulnerability Prioritisation" in md and "CVE-2021-44228" in md
+
+
+def test_render_list_shaped_station_detections():
+    # Station's triage returns each rule type as a list of rule strings.
+    r = _report()
+    r["detections"] = {
+        "sigma": ["title: rule one\nlevel: low", "title: rule two\nlevel: high"],
+        "sigma_correlation": [],
+        "yara": [],
+        "suricata": ['alert http any any -> any any (msg:"x"; sid:1;)', ""],
+    }
+    md = render_markdown(r)
+    assert "## Draft detections" in md
+    assert "title: rule one" in md and "title: rule two" in md
+    assert "title: rule one\nlevel: low\n\ntitle: rule two" in md
+    assert "### Suricata" in md and "### Yara" not in md
+
+
+def test_render_skips_all_empty_detection_lists():
+    r = _report()
+    r["detections"] = {"sigma": [], "yara": [], "suricata": [""]}
+    assert "## Draft detections" not in render_markdown(r)
