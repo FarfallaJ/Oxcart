@@ -17,6 +17,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", default="markdown", choices=["markdown", "json"])
     p.add_argument("--screenshot", action="store_true",
                    help="Capture a headless screenshot (Pathfinder browser render).")
+    p.add_argument("--passive-only", action="store_true", dest="passive_only",
+                   help="Never contact the target from this machine.")
     p.add_argument("--hunt", default="auto", choices=["auto", "always", "never"],
                    help="Infrastructure hunt: auto (only if malicious/suspicious), "
                         "always, or never.")
@@ -31,6 +33,7 @@ def main(argv=None, runner=investigate) -> int:
     hunt = {"auto": "auto", "always": True, "never": False}[args.hunt]
     report = runner(
         args.target, screenshot=args.screenshot, hunt=hunt,
+        passive_only=args.passive_only,
         shodan_budget=args.shodan_budget,
         include_brief=not args.no_brief,
         include_detections=not args.no_detections,

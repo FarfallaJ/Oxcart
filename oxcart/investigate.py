@@ -67,10 +67,38 @@ def _summary_line(target: str, overall: str, pf: Optional[dict],
     return "; ".join(bits)
 
 
+def _target_contact(ioc_type: str, pf: Optional[dict], pf_failed: bool,
+                    passive_only: bool) -> dict:
+    """Did this run touch the target from DG's machine, and through what egress?
+
+    Only Pathfinder ever contacts the target (Station and Gray Fox are passive
+    lookups against third parties). The egress is reported as ASN/org only: the
+    exit IP stays out of a report that may be shared."""
+    if ioc_type not in ("url", "domain"):
+        return {"contacted": False, "mode": "not_applicable",
+                "via": None, "note": f"{ioc_type} target: no page to fetch"}
+    if passive_only and pf_failed:
+        return {"contacted": False, "mode": "passive_only", "via": None,
+                "note": "passive_only requested; Pathfinder failed before any fetch"}
+    tc = (pf or {}).get("target_contact")
+    if not isinstance(tc, dict):
+        return {"contacted": None, "mode": "unknown", "via": None,
+                "note": "Pathfinder did not report target contact"}
+    eg = tc.get("egress") or {}
+    if tc.get("allowed"):
+        via = (" ".join(x for x in (eg.get("asn"), eg.get("org")) if x)
+               if tc.get("mode") == "vpn" else "direct (egress not checked)")
+        return {"contacted": True, "mode": tc.get("mode"), "via": via or None,
+                "note": None}
+    return {"contacted": False, "mode": tc.get("mode"), "via": None,
+            "note": tc.get("reason")}
+
+
 def investigate(
     target: str,
     *,
     screenshot: bool = False,
+    passive_only: bool = False,
     hunt: str | bool = "auto",          # "auto" | True | False
     shodan_budget: int | None = None,
     enrich_budget: int | None = None,
@@ -100,12 +128,16 @@ def investigate(
 
     # --- 1. Pathfinder (URL / domain only) --- #
     pf: Optional[dict] = None
+    pf_failed = False
     discovered: list[str] = [target]
     hunt_seed = target
     if ioc_type in ("url", "domain"):
         url = target if "://" in target else f"https://{target}"
         try:
-            pf = analyze_fn(url, screenshot=screenshot)
+            # passive_only is only passed when set, so older injected fakes /
+            # Pathfinder builds keep working for normal runs.
+            kw = {"passive_only": True} if passive_only else {}
+            pf = analyze_fn(url, screenshot=screenshot, **kw)
             steps.append("pathfinder")
             for i in pf.get("iocs", []) or []:
                 ind = i.get("indicator") if isinstance(i, dict) else i
@@ -115,6 +147,7 @@ def investigate(
             if host:
                 hunt_seed = host
         except Exception as e:  # noqa: BLE001 — a failed stage degrades, never crashes
+            pf_failed = True
             errors.append(f"pathfinder: {type(e).__name__}: {e}")
 
     # --- 2. Station triage (enrich everything once -> verdicts, brief, detections) --- #
@@ -131,6 +164,15 @@ def investigate(
     assessments = triage.get("assessments", []) or []
     peak_risk = (triage.get("summary", {}) or {}).get("peak_risk", 0)
     overall = _overall_verdict(pf.get("verdict") if pf else None, assessments, peak_risk)
+    contact = _target_contact(ioc_type, pf, pf_failed, passive_only)
+    verdict_note = None
+    # A URL/domain whose page was never fetched can't be called benign: clean
+    # reputation alone isn't evidence of safety (same rule as Pathfinder).
+    if overall == "LIKELY-BENIGN" and ioc_type in ("url", "domain") \
+            and contact["contacted"] is False:
+        overall = "INCONCLUSIVE"
+        verdict_note = ("Page not fetched (" + str(contact["mode"]) + "); clean "
+                        "reputation alone is not evidence the page is benign.")
     # Rank by risk so the most important survive the cap; strip raw source dumps.
     ranked = sorted((_trim_assessment(a) for a in assessments),
                     key=lambda a: a.get("risk_score") or 0, reverse=True)
@@ -163,6 +205,8 @@ def investigate(
         "target": target,
         "target_type": ioc_type,
         "verdict": overall,
+        "verdict_note": verdict_note,
+        "target_contact": contact,
         "summary": _summary_line(target, overall,
                                  pf, peak_risk,
                                  hunt_out["cluster"] if hunt_out else None),

@@ -184,7 +184,16 @@ oxcart suspicious.example --hunt always --screenshot  # force the hunt + capture
 oxcart suspicious.example --hunt never                # enrichment only
 oxcart suspicious.example --no-brief --no-detections  # just verdict + indicators
 oxcart suspicious.example --shodan-budget 10          # tighter credit cap
+oxcart suspicious.example --passive-only              # never touch the target
 ```
+
+**Target contact.** Only the Pathfinder stage contacts the target (Station and
+Gray Fox query third parties). Every report states whether the target was
+contacted and through which egress (ASN/org only, never the exit IP), e.g.
+`Target contacted: yes, via AS64511 Example VPN`. With `passive_only` the page is
+never fetched, so a URL/domain can't come out LIKELY-BENIGN: clean reputation
+alone makes it INCONCLUSIVE. Pathfinder's `PATHFINDER_REQUIRE_VPN=1` applies to
+Oxcart runs too.
 
 ## MCP server / plugin
 
@@ -194,7 +203,7 @@ oxcart-mcp             # runs over stdio
 ```
 
 `investigate(target, screenshot=False, hunt="auto", include_brief=True,
-include_detections=True, as_markdown=False)` drives the whole chain from one
+include_detections=True, as_markdown=False, passive_only=False)` drives the whole chain from one
 call inside Claude, composing with the Pathfinder, Station and Gray Fox
 connectors. `hunt` is `auto` (escalate only if bad), `always` or `never`.
 

@@ -17,9 +17,10 @@ SERVER_NAME = "Oxcart"
 def _investigate_tool(target: str, screenshot: bool = False, hunt: str = "auto",
                       include_brief: bool = True, include_detections: bool = True,
                       shodan_budget: Optional[int] = None,
-                      as_markdown: bool = False):
+                      as_markdown: bool = False, passive_only: bool = False):
     hunt_arg = {"auto": "auto", "always": True, "never": False}.get(hunt, "auto")
     report = _investigate(target, screenshot=screenshot, hunt=hunt_arg,
+                          passive_only=passive_only,
                           shodan_budget=shodan_budget, include_brief=include_brief,
                           include_detections=include_detections)
     if as_markdown:
@@ -46,7 +47,7 @@ def build_server():
     @mcp.tool()
     def investigate(target: str, screenshot: bool = False, hunt: str = "auto",
                     include_brief: bool = True, include_detections: bool = True,
-                    as_markdown: bool = False) -> dict:
+                    as_markdown: bool = False, passive_only: bool = False) -> dict:
         """Run a full all-source investigation of a URL, domain, IPv4 or file hash
         and return one fused intelligence product: overall verdict + summary,
         Pathfinder page analysis and screenshot, Station-enriched indicators
@@ -55,8 +56,14 @@ def build_server():
         graph, shared-CDN pivots refused). Optionally a threat brief and draft
         Sigma/YARA/Suricata detections. hunt: 'auto' (escalate only if
         malicious/suspicious), 'always', or 'never'. as_markdown=True returns a
-        ready-to-read Markdown report instead of the raw structure."""
+        ready-to-read Markdown report instead of the raw structure.
+        passive_only=True never contacts the target from this machine (Pathfinder
+        skips its fetch, TLS read and browser; Station and Gray Fox are passive
+        anyway); a URL/domain then can't be LIKELY-BENIGN, only INCONCLUSIVE or
+        worse. Every report says whether the target was contacted and via what
+        egress (target_contact)."""
         return _investigate_tool(target, screenshot=screenshot, hunt=hunt,
+                                 passive_only=passive_only,
                                  include_brief=include_brief,
                                  include_detections=include_detections,
                                  as_markdown=as_markdown)

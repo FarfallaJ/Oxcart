@@ -29,11 +29,25 @@ def _rules_text(rules) -> str:
     return rules if isinstance(rules, str) else ""
 
 
+def _contact_text(tc) -> str:
+    if not isinstance(tc, dict):
+        return "unknown"
+    if tc.get("contacted") is True:
+        return f"yes, via {tc.get('via') or 'unknown egress'}"
+    if tc.get("contacted") is False:
+        why = tc.get("note") or tc.get("mode")
+        return f"no ({why})" if why else "no"
+    return f"unknown ({tc.get('note') or 'not reported'})"
+
+
 def render_markdown(report: dict) -> str:
     v = report.get("verdict", "INCONCLUSIVE")
     out: list[str] = []
     out.append(f"# Oxcart Investigation — `{report.get('target','')}`\n")
     out.append(f"**Verdict:** {_VERDICT_BADGE.get(v, v)}  ")
+    if report.get("verdict_note"):
+        out.append(f"**Verdict note:** {report['verdict_note']}  ")
+    out.append(f"**Target contacted:** {_contact_text(report.get('target_contact'))}  ")
     out.append(f"**Target type:** {report.get('target_type','')}  ")
     out.append(f"**Generated:** {report.get('generated','')}\n")
     out.append(f"> {report.get('summary','')}\n")

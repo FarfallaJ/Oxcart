@@ -20,12 +20,15 @@ def detect_type(target: str) -> str:
 
 
 # -- Pathfinder ------------------------------------------------------------- #
-def pathfinder_analyze(url: str, screenshot: bool = False) -> dict:
+def pathfinder_analyze(url: str, screenshot: bool = False,
+                       passive_only: bool = False) -> dict:
     try:
         from pathfinder.analyze import analyze_url
     except Exception as e:  # noqa: BLE001
         raise ToolUnavailable("pathfinder is not installed") from e
     # Oxcart runs Station enrichment itself (via triage), so do_enrich=False here.
+    if passive_only:  # older Pathfinder without the flag fails loudly, never fetches
+        return analyze_url(url, do_browser=False, do_enrich=False, passive_only=True)
     return analyze_url(url, do_browser=screenshot, do_enrich=False)
 
 
