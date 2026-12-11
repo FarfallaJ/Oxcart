@@ -165,6 +165,24 @@ def _target_contact(ioc_type: str, pf: Optional[dict], pf_failed: bool,
             "note": tc.get("reason")}
 
 
+def _quota(ledger, shodan_used: int, shodan_budget: int, hunts: list) -> dict:
+    """Per-source usage for the run: ``shodan-query 2/25 · greynoise 4/25 · ...``.
+    A source whose budget ran out is listed in ``skipped_sources``."""
+    gn_skipped = sum(int(((h or {}).get("greynoise_check") or {}).get("not_checked") or 0)
+                     for h in hunts)
+    if ledger is None:
+        return {"line": f"shodan-query {shodan_used}/{shodan_budget}",
+                "meters": {"shodan-query": {"used": shodan_used, "budget": shodan_budget}},
+                "skipped_sources": [],
+                "note": "Station quota ledger unavailable; only the Shodan budget applies"}
+    ledger.note("shodan-query", shodan_used, shodan_budget)
+    q = ledger.to_dict()
+    if gn_skipped and not any(x["source"] == "greynoise" for x in q["skipped_sources"]):
+        q["skipped_sources"].append({"source": "greynoise", "skipped_lookups": gn_skipped,
+                                     "reason": "per-hunt GreyNoise node limit"})
+    return q
+
+
 def investigate(
     target: str,
     *,
@@ -184,6 +202,7 @@ def investigate(
     hunt_fn: Callable[..., dict] | None = None,
     c2_fn: Callable[[str], dict] | None = None,
     c2_seeds: int | None = None,
+    ledger_fn: Callable[[], object] | None = None,
 ) -> dict:
     """Run the full investigation and return the fused report dict."""
     detect_fn = detect_fn or bridges.detect_type
@@ -191,6 +210,13 @@ def investigate(
     triage_fn = triage_fn or bridges.station_triage
     hunt_fn = hunt_fn or bridges.grayfox_hunt
     c2_fn = c2_fn or bridges.station_hash_to_c2
+    ledger_fn = ledger_fn or bridges.new_ledger
+    # One per-source quota ledger for the whole run (triage + every hunt).
+    try:
+        ledger = ledger_fn()
+    except Exception:  # noqa: BLE001
+        ledger = None
+    lkw = {"ledger": ledger} if ledger is not None else {}
     c2_seeds = c2_seeds if c2_seeds is not None else config.DEFAULT_C2_SEEDS
     shodan_budget = shodan_budget if shodan_budget is not None else config.DEFAULT_SHODAN_BUDGET
     enrich_budget = enrich_budget if enrich_budget is not None else config.DEFAULT_ENRICH_BUDGET
@@ -231,7 +257,7 @@ def investigate(
     try:
         triage = triage_fn(indicators, sources=sources,
                            title=f"Oxcart investigation: {target}",
-                           prioritize_cves=True)
+                           prioritize_cves=True, **lkw)
         steps.append("station")
     except Exception as e:  # noqa: BLE001
         errors.append(f"station: {type(e).__name__}: {e}")
@@ -308,7 +334,7 @@ def investigate(
                 continue
             try:
                 h = hunt_fn(rec["seed"], shodan_budget=left,
-                            enrich_budget=per_enrich, max_results=max_results)
+                            enrich_budget=per_enrich, max_results=max_results, **lkw)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"grayfox ({rec['seed']}): {type(e).__name__}: {e}")
                 continue
@@ -324,7 +350,8 @@ def investigate(
     elif do_hunt:
         try:
             hunt_out = hunt_fn(hunt_seed, shodan_budget=shodan_budget,
-                               enrich_budget=enrich_budget, max_results=max_results)
+                               enrich_budget=enrich_budget, max_results=max_results,
+                               **lkw)
             steps.append("grayfox")
             shodan_total = int(hunt_out.get("shodan_used") or 0)
         except Exception as e:  # noqa: BLE001
@@ -364,6 +391,8 @@ def investigate(
         "c2_hunts": c2_hunts,
         "shodan_used": shodan_total,
         "shodan_budget": shodan_budget,
+        "quota": _quota(ledger, shodan_total, shodan_budget,
+                        c2_hunts or ([hunt_out] if hunt_out else [])),
         "steps_run": steps,
         "errors": errors,
     }

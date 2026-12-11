@@ -156,9 +156,17 @@ def render_markdown(report: dict) -> str:
                 lang = "yaml" if kind == "sigma" else kind
                 out.append(f"### {kind.title()}\n```{lang}\n{body.strip()}\n```\n")
 
-    out.append(f"\n---\n_Shodan used {report.get('shodan_used',0)}/"
-               f"{report.get('shodan_budget',0)} · steps: "
-               f"{', '.join(report.get('steps_run', [])) or 'none'}_")
+    steps = ', '.join(report.get('steps_run', [])) or 'none'
+    q = report.get("quota") or {}
+    if q.get("line"):
+        out.append(f"\n---\n_Quota: {q['line']} · steps: {steps}_")
+        sk = q.get("skipped_sources") or []
+        if sk:
+            out.append("\n_Skipped (budget spent): " + "; ".join(
+                f"{x['source']} ({x.get('skipped_lookups', '?')} lookups)" for x in sk) + "_")
+    else:
+        out.append(f"\n---\n_Shodan used {report.get('shodan_used',0)}/"
+                   f"{report.get('shodan_budget',0)} · steps: {steps}_")
     if report.get("errors"):
         out.append("\n_Degraded steps: " + "; ".join(report["errors"]) + "_")
     return "\n".join(out)

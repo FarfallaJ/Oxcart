@@ -131,7 +131,7 @@ brief and draft Sigma / Suricata rules. Regenerate it with
 | Vulnerability priorities (KEV → SSVC → EPSS → CVSS) | Station | when exposed CVEs are found |
 | Threat brief | Station | unless `--no-brief` |
 | Draft Sigma / YARA / Suricata detections | Station | unless `--no-detections` |
-| Budget line: Shodan queries used vs. budget | Gray Fox | always |
+| Quota line: per-source usage vs. budget, skipped sources | Station ledger | always |
 
 ## Features
 
@@ -165,6 +165,14 @@ capping favicon/JARM pagination) so an investigation can't quietly burn credits.
 | `OXCART_ENRICH_BUDGET` | 6 | max node enrichments during the Gray Fox hunt |
 | `OXCART_MAX_RESULTS` | 100 | max results per Gray Fox pivot |
 | `OXCART_C2_SEEDS` | 3 | max C2 servers from a hash that are hunted |
+
+Every other metered source draws on one per-run Station quota ledger
+(`STATION_BUDGET_<SOURCE>`, see Station's README). The report's `quota` block and
+footer show what the run cost, e.g. `shodan-query 2/25 · greynoise 4/25 ·
+virustotal 6/60`; a source whose budget ran out is listed in
+`quota.skipped_sources`. In the hunt, cluster nodes get the cheap sources
+(abuse.ch, OTX, AbuseIPDB, InternetDB, RDAP); VirusTotal, GreyNoise, Shodan and
+urlscan go only to the seed and the top-scoring nodes.
 
 ## Architecture
 
@@ -226,7 +234,7 @@ The packaging files in the repo root:
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest        # 33 tests; every tool call is faked — no keys or network needed
+python -m pytest        # 42 tests; every tool call is faked — no keys or network needed
 ```
 
 The pipeline tests need Station importable for type detection, so CI installs

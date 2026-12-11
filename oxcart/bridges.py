@@ -52,10 +52,22 @@ def station_hash_to_c2(file_hash: str) -> dict:
 
 
 # -- Gray Fox --------------------------------------------------------------- #
+def new_ledger():
+    """Station's per-run quota ledger (budgets from STATION_BUDGET_*), or None."""
+    try:
+        from ioc_enrich.quota import new_ledger as _nl
+    except Exception:  # noqa: BLE001
+        return None
+    return _nl()
+
+
 def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
-                 max_results: int, fmt: str = "mermaid") -> dict:
+                 max_results: int, fmt: str = "mermaid", ledger=None) -> dict:
     """Run a hunt with a shared Shodan budget and the Station enrichment bridge.
-    Returns {"cluster", "graph", "format", "shodan_used", "budget_exhausted"}."""
+    `ledger` (Station QuotaLedger) is shared with the rest of the investigation:
+    tiered enrichment, capped GreyNoise node checks and VT/OTX passive DNS all
+    draw on it. Returns {"cluster", "graph", "format", "shodan_used",
+    "budget_exhausted", "greynoise_check"}."""
     try:
         from grayfox.hunt import hunt
         from grayfox import graph, greynoise, config as gfc
@@ -69,10 +81,11 @@ def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
     sh = ShodanClient(key, query_cap=shodan_budget) if key else None
     gn = gfc.greynoise_key()
 
-    hooks = []
+    hooks = [station_bridge(budget=enrich_budget, ledger=ledger,
+                            scarce_top=gfc.scarce_top())]
     if gn:
-        hooks.append(lambda c: greynoise.annotate_cluster(c, key=gn))
-    hooks.append(station_bridge(budget=enrich_budget))
+        hooks.append(lambda c: greynoise.annotate_cluster(
+            c, key=gn, limit=gfc.greynoise_node_limit(), ledger=ledger))
 
     def enrich_hook(c):
         for h in hooks:
@@ -84,7 +97,7 @@ def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
         cluster = hunt(seed, shodan=sh, vt_key=gfc.vt_key(), otx_key=gfc.otx_key(),
                        validin_key=gfc.validin_key(), ht_key=gfc.hackertarget_key(),
                        ns_reverse=ns.mnemonic_reverse(), max_results=max_results,
-                       enrich=enrich_hook)
+                       enrich=enrich_hook, ledger=ledger)
     except CreditCapExceeded:
         exhausted = True
         cluster = {"seed": seed, "nodes": [{"indicator": seed, "kind": "seed",
@@ -96,4 +109,5 @@ def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
         "format": fmt,
         "shodan_used": (sh.queries_used if sh else 0),
         "budget_exhausted": exhausted,
+        "greynoise_check": cluster.get("greynoise_check"),
     }

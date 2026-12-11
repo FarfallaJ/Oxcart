@@ -67,7 +67,12 @@ def build_server():
         downloaded or run) under `c2`, and each hunt-eligible C2 (moderate+
         confidence, active/aging, not a CDN edge; max OXCART_C2_SEEDS) seeds a
         Gray Fox hunt under `c2_hunts`, sharing one Shodan budget. A
-        config-extracted C2 raises the verdict to MALICIOUS."""
+        config-extracted C2 raises the verdict to MALICIOUS.
+        Quota: one per-source ledger covers the whole run (STATION_BUDGET_* in
+        the shared .env); `quota.line` reports usage, e.g. "shodan-query 2/25 ·
+        greynoise 4/25 · virustotal 6/60", and `quota.skipped_sources` lists any
+        source skipped because its budget ran out. Cluster nodes get cheap
+        sources; VirusTotal / GreyNoise / Shodan / urlscan only the top ones."""
         return _investigate_tool(target, screenshot=screenshot, hunt=hunt,
                                  passive_only=passive_only,
                                  include_brief=include_brief,
