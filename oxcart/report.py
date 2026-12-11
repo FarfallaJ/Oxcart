@@ -55,7 +55,22 @@ def render_markdown(report: dict) -> str:
     pf = report.get("pathfinder")
     if pf:
         out.append("## Page analysis (Pathfinder)\n")
-        out.append(f"- Verdict: **{pf.get('verdict')}** ({pf.get('score')}/100)")
+        if pf.get("score") is None and pf.get("score_note"):
+            out.append(f"- Verdict: **{pf.get('verdict')}** ({pf['score_note']})")
+        else:
+            out.append(f"- Verdict: **{pf.get('verdict')}** ({pf.get('score')}/100)")
+        ra = pf.get("reachability") or {}
+        if ra.get("status") and ra["status"] != "reachable":
+            out.append(f"- Reachability: **{ra['status']}**"
+                       + (f" — {ra['reason']}" if ra.get("reason") else ""))
+            dns = ra.get("dns") or {}
+            reg = ra.get("registration") or {}
+            if dns.get("rcode") or reg.get("status"):
+                out.append(f"- DNS: {dns.get('rcode') or 'n/a'}; A: "
+                           f"{', '.join(dns.get('a') or []) or 'none'}; RDAP status: "
+                           f"{', '.join(reg.get('status') or []) or 'n/a'}")
+            for f in ra.get("findings") or []:
+                out.append(f"- Finding ({f.get('severity')}): {f.get('detail')}")
         if pf.get("final_url"):
             out.append(f"- Landing URL: `{pf.get('final_url')}`")
         bp = pf.get("bot_protection")

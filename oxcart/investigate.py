@@ -55,12 +55,30 @@ def _overall_verdict(pf_verdict: Optional[str], assessments: list[dict],
     return "INCONCLUSIVE"
 
 
+_UNREACHED = ("could-not-resolve", "unreachable")
+
+
+def _unreached(pf: Optional[dict]) -> Optional[dict]:
+    """Pathfinder's reachability block when the page was tried and not reached
+    (could not resolve / unreachable), else None. Older Pathfinder builds
+    don't report it and simply return None here."""
+    ra = ((pf or {}).get("url") or {}).get("reachability")
+    if isinstance(ra, dict) and ra.get("status") in _UNREACHED:
+        return ra
+    return None
+
+
 def _summary_line(target: str, overall: str, pf: Optional[dict],
                   peak_risk: int, cluster: Optional[dict], *,
                   c2: Optional[dict] = None, c2_hunts: Optional[list] = None) -> str:
     bits = [f"{overall} — {target}"]
     if pf and pf.get("verdict"):
-        bits.append(f"Pathfinder: {pf['verdict']} ({pf.get('score', 0)}/100)")
+        if pf.get("score") is None and _unreached(pf):
+            ra = _unreached(pf)
+            bits.append(f"Pathfinder: {pf['verdict']} (no score: {ra['status']}"
+                        + (f" — {ra['reason']}" if ra.get("reason") else "") + ")")
+        else:
+            bits.append(f"Pathfinder: {pf['verdict']} ({pf.get('score', 0)}/100)")
     bits.append(f"peak IOC risk {peak_risk}/100")
     if c2 is not None:
         rows = c2.get("c2") or []
@@ -252,6 +270,14 @@ def investigate(
         overall = "INCONCLUSIVE"
         verdict_note = ("Page not fetched (" + str(contact["mode"]) + "); clean "
                         "reputation alone is not evidence the page is benign.")
+    # A page that was tried but couldn't be resolved / reached was not tested:
+    # say why, and never let clean third-party reputation call it benign.
+    ra = _unreached(pf) if ioc_type in ("url", "domain") else None
+    if ra and overall in ("LIKELY-BENIGN", "INCONCLUSIVE"):
+        label = "Could not resolve" if ra["status"] == "could-not-resolve" else "Unreachable"
+        overall = "INCONCLUSIVE"
+        verdict_note = (f"{label}: {ra.get('reason') or 'no response'}. The page was "
+                        "not analyzed; this is not evidence the target is benign.")
     # Rank by risk so the most important survive the cap; strip raw source dumps.
     ranked = sorted((_trim_assessment(a) for a in assessments),
                     key=lambda a: a.get("risk_score") or 0, reverse=True)
@@ -321,6 +347,8 @@ def investigate(
         "pathfinder": {
             "verdict": (pf or {}).get("verdict"),
             "score": (pf or {}).get("score"),
+            "score_note": (pf or {}).get("score_note"),
+            "reachability": ((pf or {}).get("url") or {}).get("reachability"),
             "signals": (pf or {}).get("signals"),
             "summary": (pf or {}).get("summary"),
             "bot_protection": (pf or {}).get("bot_protection"),
