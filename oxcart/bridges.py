@@ -41,6 +41,16 @@ def station_triage(iocs: list[str], **kw) -> dict:
     return triage(iocs, **kw)
 
 
+def station_hash_to_c2(file_hash: str) -> dict:
+    """Station hash -> C2 (lookups only). Older Station builds without the c2
+    package raise ToolUnavailable, and Oxcart degrades to the old behaviour."""
+    try:
+        from ioc_enrich.c2 import hash_to_c2
+    except Exception as e:  # noqa: BLE001
+        raise ToolUnavailable("ioc_enrich (Station) has no hash_to_c2; update it") from e
+    return hash_to_c2(file_hash)
+
+
 # -- Gray Fox --------------------------------------------------------------- #
 def grayfox_hunt(seed: str, *, shodan_budget: int, enrich_budget: int,
                  max_results: int, fmt: str = "mermaid") -> dict:

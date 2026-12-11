@@ -61,7 +61,13 @@ def build_server():
         skips its fetch, TLS read and browser; Station and Gray Fox are passive
         anyway); a URL/domain then can't be LIKELY-BENIGN, only INCONCLUSIVE or
         worse. Every report says whether the target was contacted and via what
-        egress (target_contact)."""
+        egress (target_contact).
+        A file hash is pivoted to its C2 (Station hash_to_c2: malware-config
+        extraction, ThreatFox, MalwareBazaar; lookups only, the sample is never
+        downloaded or run) under `c2`, and each hunt-eligible C2 (moderate+
+        confidence, active/aging, not a CDN edge; max OXCART_C2_SEEDS) seeds a
+        Gray Fox hunt under `c2_hunts`, sharing one Shodan budget. A
+        config-extracted C2 raises the verdict to MALICIOUS."""
         return _investigate_tool(target, screenshot=screenshot, hunt=hunt,
                                  passive_only=passive_only,
                                  include_brief=include_brief,

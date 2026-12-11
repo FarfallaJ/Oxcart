@@ -17,3 +17,6 @@ DEFAULT_SHODAN_BUDGET = _int("OXCART_SHODAN_BUDGET", 25)
 DEFAULT_ENRICH_BUDGET = _int("OXCART_ENRICH_BUDGET", 6)
 # Max results per Gray Fox pivot.
 DEFAULT_MAX_RESULTS = _int("OXCART_MAX_RESULTS", 100)
+# Max C2 servers from a hash that are hunted (each is one Gray Fox hunt sharing
+# the Shodan budget above).
+DEFAULT_C2_SEEDS = _int("OXCART_C2_SEEDS", 3)

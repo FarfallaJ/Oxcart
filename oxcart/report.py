@@ -73,9 +73,27 @@ def render_markdown(report: dict) -> str:
     out.append(f"Peak risk: **{report.get('peak_risk',0)}/100**\n")
     out.append(_indicator_rows(report.get("indicators", [])))
 
+    c2 = report.get("c2")
+    if c2:
+        out.append("\n## C2 infrastructure (hash to C2)\n")
+        out.append((c2.get("markdown") or "_No C2 table._").strip() + "\n")
+
+    hunts = report.get("c2_hunts") or []
     infra = report.get("infrastructure")
     out.append("\n## Infrastructure\n")
-    if infra:
+    if hunts:
+        for h in hunts:
+            pv = h.get("provenance") or {}
+            cl = h.get("cluster") or {}
+            out.append(f"### Hunt from C2 `{h.get('seed')}` "
+                       f"({pv.get('c2_confidence')}, {pv.get('c2_status')})\n")
+            out.append(f"{len(cl.get('nodes', []))} node(s), {len(cl.get('edges', []))} "
+                       f"edge(s). Seeded from sample `{pv.get('sample')}`.\n")
+            if h.get("budget_exhausted"):
+                out.append("> ⚠️ Shodan budget exhausted before the hunt completed.\n")
+            fence = "mermaid" if h.get("format", "mermaid") == "mermaid" else ""
+            out.append(f"```{fence}\n{h.get('graph','')}\n```\n")
+    elif infra:
         cluster = infra.get("cluster", {})
         nodes = cluster.get("nodes", [])
         edges = cluster.get("edges", [])

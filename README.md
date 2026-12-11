@@ -139,6 +139,12 @@ brief and draft Sigma / Suricata rules. Regenerate it with
   is accepted.
 - **Gated escalation** — the infrastructure hunt only runs when the target
   comes back malicious or suspicious.
+- **Hash to C2 to cluster** — a file hash is pivoted to the C2 its sample talks
+  to (Station `hash_to_c2`: malware-config extraction, ThreatFox,
+  MalwareBazaar; lookups only, the sample is never downloaded or run). Each
+  hunt-eligible C2 (moderate+ confidence, active or aging, not a CDN edge)
+  seeds its own Gray Fox hunt, all drawing on one Shodan budget, and every
+  hunt records the sample and C2 it came from.
 - **Graceful degradation** — a failing stage (a tool missing, a source down) is
   recorded in the report's `errors` and the investigation carries on.
 - **Bounded output** — indicators ranked by risk and capped; raw per-source
@@ -158,6 +164,7 @@ capping favicon/JARM pagination) so an investigation can't quietly burn credits.
 | `OXCART_SHODAN_BUDGET` | 25 | Shodan queries per investigation |
 | `OXCART_ENRICH_BUDGET` | 6 | max node enrichments during the Gray Fox hunt |
 | `OXCART_MAX_RESULTS` | 100 | max results per Gray Fox pivot |
+| `OXCART_C2_SEEDS` | 3 | max C2 servers from a hash that are hunted |
 
 ## Architecture
 
@@ -172,7 +179,7 @@ oxcart/
 ```
 
 Every external call in `investigate()` is an injectable seam (`detect_fn`,
-`analyze_fn`, `triage_fn`, `hunt_fn`), so the pipeline is tested with fakes.
+`analyze_fn`, `triage_fn`, `hunt_fn`, `c2_fn`), so the pipeline is tested with fakes.
 
 ## Usage
 
@@ -219,7 +226,7 @@ The packaging files in the repo root:
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest        # 17 tests; every tool call is faked — no keys or network needed
+python -m pytest        # 33 tests; every tool call is faked — no keys or network needed
 ```
 
 The pipeline tests need Station importable for type detection, so CI installs
@@ -234,6 +241,7 @@ the three sibling tools from their repos first. CI runs the suite on Python
 - [x] ATT&CK table + Navigator layer in the fused report
 - [x] SSVC-style vulnerability prioritisation in the fused report
 - [x] MCP server (`investigate`)
+- [x] Hash → C2 → Gray Fox hunt (Station `hash_to_c2`)
 - [ ] STIX 2.1 bundle of the whole fused product
 - [ ] Batch mode (a file of targets → one report per target + a roll-up)
 
